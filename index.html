@@ -1,11 +1,21 @@
 
 
+
+
+
 <!DOCTYPE html>
 <html>
 <head>
   <title>Islamic Routine Tracker</title>
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+   <link rel="apple-touch-icon" sizes="180x180" href="https://raw.githubusercontent.com/noordeen2470-prog/ibadah_Log/c26fe5607658eb61d577041584cb44d89d1f222a/Frame%201.png">
+
+  <link rel="icon" type="image/png" sizes="180x180" href="https://raw.githubusercontent.com/noordeen2470-prog/ibadah_Log/c26fe5607658eb61d577041584cb44d89d1f222a/Frame%201.png">
+
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Routine Tracker">
+  <meta name="theme-color" content="#16a34a">
 <meta property="og:title" content="Islamic Routine Tracker">
 <meta property="og:description" content="Track your daily Islamic habits بسهولة 📊">
 
@@ -92,16 +102,13 @@ button {
   border: 1px solid #ccc;
   -webkit-overflow-scrolling: touch;
 
-  /* 🕌 FULL IMAGE + LIGHT MERGE */
   background:
     linear-gradient(rgba(255,255,255,0.98), rgba(255,255,255,0.90)),
     url("https://raw.githubusercontent.com/noordeen2470-prog/islamtracker/003de2be0154af1efeb7f6cd39329ad1f168f0a9/preview.png");
 
-  background-size: cover;
-
-  /* 👇 IMPORTANT FOR FULL HEIGHT FEEL */
+  background-size: cover;       /* ✅ no stretch */
+  background-position: center;  /* ✅ keeps image balanced */
   background-repeat: no-repeat;
-  background-position: top center;
 
   border-radius: 10px;
 }
@@ -205,6 +212,8 @@ input[type="checkbox"] {
 
 <!-- EDIT PANEL -->
 <div id="editorPanel" style="display:none; padding:10px;">
+  <input id="titleEditor" placeholder="Edit Title"
+style="width:100%;padding:10px;margin-bottom:10px;border-radius:8px;font-size:15px;">
   <textarea id="habitEditor" style="width:100%;height:250px;border-radius:10px;padding:12px;font-size:15px;"></textarea><br><br>
   <button onclick="saveEditedHabits()">Save</button>
 </div>
@@ -212,7 +221,7 @@ input[type="checkbox"] {
 <div class="date-bar">
   From: <input type="date" id="startDate">
   To: <input type="date" id="endDate">
-  <button onclick="generateTable()">Apply</button>
+  <button onclick="applyDates()">Apply</button>
 <button onclick="toggleEditor()" style="background:#f1f5f9;color:#065f46;">Edit Routine</button>
 </div>
 
@@ -225,6 +234,21 @@ input[type="checkbox"] {
 </div>
 
 <script>
+
+  const SESSION_ID = "main";
+
+  // API configuration variables
+  const BIN_ID = "69daa08baaba882197eb0f1a";
+  const API_KEY = "$2a$10$cw5pgORKICoBNC5HSXnZiuWV2I/lqYyA4oRf7bsRycZwL1aDfganS";
+
+  // Cloud Data storage variables
+  let cloudData = {};
+  let settings = {};
+  let isCloudLoaded = false; // Track if the cloud data is loaded
+  let lastCloudData = "";
+  let ignoreCloudUpdate = false;
+
+let routineTitle = localStorage.getItem("routineTitle") || "Routine (WHEN + WHAT)";
 
 let habits = JSON.parse(localStorage.getItem("habits")) || [ 
 
@@ -288,45 +312,77 @@ let habits = JSON.parse(localStorage.getItem("habits")) || [
 ];
 
 
-function saveCheck(dateKey, habitIndex, value) {
+async function saveCheck(dateKey, habitIndex, value) {
   const key = dateKey + "_" + habitIndex;
 
-  localStorage.setItem(key, value);
+  cloudData[key] = value;
 
-  // 🔥 force save for mobile
-  document.cookie = key + "=" + value + ";path=/;max-age=31536000";
+  updateProgress(); // add this
 
-  localStorage.setItem("lastSaved", Date.now());
+  try {
+    await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Master-Key": API_KEY
+      },
+      body: JSON.stringify({
+        data: cloudData,
+        settings: settings
+      })
+    });
+  } catch (err) {
+    console.error("Save failed", err);
+  }
+}
+
+async function saveSettings(start, end) {
+  settings.startDate = start;
+  settings.endDate = end;
+
+  try {
+    await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Master-Key": API_KEY
+      },
+      body: JSON.stringify({
+        data: cloudData,
+        settings: settings
+      })
+    });
+  } catch (err) {
+    console.error("Settings save failed", err);
+  }
 }
 
 function loadCheck(dateKey, habitIndex) {
   const key = dateKey + "_" + habitIndex;
-
-  let value = localStorage.getItem(key);
-
-  // 🔥 fallback from cookies (mobile fix)
-  if (value === null) {
-    const cookies = document.cookie.split("; ");
-    for (let c of cookies) {
-      const [k, v] = c.split("=");
-      if (k === key) value = v;
-    }
-  }
-
-  return value === "true";
+  return cloudData[key] === true;
 }
 
 /* ✅ PROGRESS FUNCTION */
 function updateProgress() {
-  const total = document.querySelectorAll("input[type='checkbox']").length;
-  const checked = document.querySelectorAll("input[type='checkbox']:checked").length;
+  const checkboxes = document.querySelectorAll("input[type='checkbox']");
+
+  let total = 0;
+  let checked = 0;
+
+  checkboxes.forEach(cb => {
+    if (!cb.disabled) {
+      total++;
+      if (cb.checked) checked++;
+    }
+  });
+
   const percent = total ? Math.round((checked / total) * 100) : 0;
 
   document.getElementById("progressFill").style.width = percent + "%";
   document.getElementById("progressText").innerText = percent + "% Completed";
 }
 
-function generateTable() {
+function generateTable() {  
 
   const table = document.getElementById("trackerTable");
   table.innerHTML = "";
@@ -339,6 +395,7 @@ function generateTable() {
 
   localStorage.setItem("startDate", startInput);
   localStorage.setItem("endDate", endInput);
+
 
   let days = [];
   let temp = new Date(start);
@@ -353,7 +410,7 @@ function generateTable() {
     start.toLocaleDateString('en-GB', options) + " – " +
     end.toLocaleDateString('en-GB', options);
 
-  let header = "<tr><th>Routine (WHEN + WHAT)</th>";
+  let header = "<tr><th>" + routineTitle + "</th>";
 
   days.forEach(d => {
   if (d.getDate() === 1) {
@@ -367,10 +424,11 @@ function generateTable() {
   table.innerHTML += header;
 
   habits.forEach((habit, habitIndex) => {
+    
     let text = habit.toLowerCase();
 let isJummah = text.includes("jumu");
 let isKahf = text.includes("kahf");
-let isDhuhr = text.includes("dhuhr");
+let isDhuhrMain = text.includes("dhuhr (") && !text.includes("after");
     let row = "<tr><td>" + habit + "</td>";
 
     days.forEach((d) => {
@@ -385,7 +443,7 @@ let checked = loadCheck(dateKey, habitIndex) ? "checked" : "";
 // ❌ disable other days
 if (
   (!isFriday && (isJummah || isKahf)) ||   // jummah & kahf only Friday
-  (isFriday && isDhuhr)                    // ❌ Dhuhr disabled on Friday
+ (isFriday && isDhuhrMain)                   // ❌ Dhuhr disabled on Friday
 ) {
   row += `<td class="disabled-day">
     <input type='checkbox' disabled>
@@ -397,8 +455,11 @@ if (
 let highlight = (isFriday && (isJummah || isKahf)) ? "friday-special" : "";
 
 row += `<td class="${highlight}">
-  <input type='checkbox' ${checked}
-  onchange="saveCheck('${dateKey}', ${habitIndex}, this.checked); updateProgress();">
+  <input type='checkbox'
+data-date="${dateKey}"
+data-habit="${habitIndex}"
+${checked}
+onchange="saveCheck('${dateKey}', ${habitIndex}, this.checked); updateProgress();">
 </td>`;
     });
 
@@ -409,15 +470,79 @@ row += `<td class="${highlight}">
   updateProgress();
 }
 
-window.onload = function() {
+function applyDates() {
+  const startInput = document.getElementById("startDate").value;
+  const endInput = document.getElementById("endDate").value;
 
+  if (startInput && endInput) {
+    saveSettings(startInput, endInput);
+  }
+
+  generateTable();
+}
+
+
+async function loadAllData() {
+  let res = await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
+    headers: {
+      "X-Master-Key": API_KEY
+    }
+  });
+
+  let json = await res.json();
+
+  let newData = JSON.stringify(json.record);
+
+  if (ignoreCloudUpdate) return;
+
+if (newData !== lastCloudData) {
+if (!json.record) return;
+   cloudData = json.record.data || {};
+settings = json.record.settings || {};
+
+    lastCloudData = newData;
+
+    // ✅ UPDATE CHECKBOXES ONLY (NO FULL REBUILD)
+    document.querySelectorAll("input[type='checkbox'][data-date]").forEach(cb => {
+  let key = cb.dataset.date + "_" + cb.dataset.habit;
+
+  let shouldBeChecked = cloudData[key] === true;
+
+  // only update if different (IMPORTANT FIX)
+  if (cb.checked !== shouldBeChecked) {
+    cb.checked = shouldBeChecked;
+  }
+});
+
+    updateProgress();
+  }
+
+  isCloudLoaded = true;
+}
+let isSyncing = false;
+
+window.onload = async function() {
+  // ⚡ 1. Load instantly from local
   let savedStart = localStorage.getItem("startDate") || "2026-04-09";
   let savedEnd = localStorage.getItem("endDate") || "2026-05-09";
+
 
   document.getElementById("startDate").value = savedStart;
   document.getElementById("endDate").value = savedEnd;
 
-  generateTable();
+  generateTable(); // ⚡ instant UI (no waiting)
+
+  // 🌐 2. Load cloud data immediately (without waiting for interval)
+  await loadAllData();
+
+  // 🔁 3. Update with cloud data
+  let cloudStart = settings.startDate || savedStart;
+let cloudEnd = settings.endDate || savedEnd;
+
+document.getElementById("startDate").value = cloudStart;
+document.getElementById("endDate").value = cloudEnd;
+
+  // 🔁 Auto sync every 3 seconds (like WhatsApp ticks) to keep the sync going
 };
 
 function toggleEditor() {
@@ -427,15 +552,19 @@ function toggleEditor() {
   if (panel.style.display === "none") {
     panel.style.display = "block";
     textarea.value = habits.join("\n");
+    document.getElementById("titleEditor").value = routineTitle;
   } else {
     panel.style.display = "none";
   }
 }
 
 function saveEditedHabits() {
+  const newTitle = document.getElementById("titleEditor").value;
   const text = document.getElementById("habitEditor").value;
 
   habits = text.split("\n").filter(h => h.trim() !== "");
+  routineTitle = newTitle || "Routine (WHEN + WHAT)";
+localStorage.setItem("routineTitle", routineTitle);
 
   localStorage.setItem("habits", JSON.stringify(habits));
 
@@ -448,5 +577,81 @@ function saveEditedHabits() {
 
 </script>
 
+<!-- Code injected by live-server -->
+<script>
+	// <![CDATA[  <-- For SVG support
+	if ('WebSocket' in window) {
+		(function () {
+			function refreshCSS() {
+				var sheets = [].slice.call(document.getElementsByTagName("link"));
+				var head = document.getElementsByTagName("head")[0];
+				for (var i = 0; i < sheets.length; ++i) {
+					var elem = sheets[i];
+					var parent = elem.parentElement || head;
+					parent.removeChild(elem);
+					var rel = elem.rel;
+					if (elem.href && typeof rel != "string" || rel.length == 0 || rel.toLowerCase() == "stylesheet") {
+						var url = elem.href.replace(/(&|\?)_cacheOverride=\d+/, '');
+						elem.href = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_cacheOverride=' + (new Date().valueOf());
+					}
+					parent.appendChild(elem);
+				}
+			}
+			var protocol = window.location.protocol === 'http:' ? 'ws://' : 'wss://';
+			var address = protocol + window.location.host + window.location.pathname + '/ws';
+			var socket = new WebSocket(address);
+			socket.onmessage = function (msg) {
+				if (msg.data == 'reload') window.location.reload();
+				else if (msg.data == 'refreshcss') refreshCSS();
+			};
+			if (sessionStorage && !sessionStorage.getItem('IsThisFirstTime_Log_From_LiveServer')) {
+				console.log('Live reload enabled.');
+				sessionStorage.setItem('IsThisFirstTime_Log_From_LiveServer', true);
+			}
+		})();
+	}
+	else {
+		console.error('Upgrade your browser. This Browser is NOT supported WebSocket for Live-Reloading.');
+	}
+	// ]]>
+</script>
+<!-- Code injected by live-server -->
+<script>
+	// <![CDATA[  <-- For SVG support
+	if ('WebSocket' in window) {
+		(function () {
+			function refreshCSS() {
+				var sheets = [].slice.call(document.getElementsByTagName("link"));
+				var head = document.getElementsByTagName("head")[0];
+				for (var i = 0; i < sheets.length; ++i) {
+					var elem = sheets[i];
+					var parent = elem.parentElement || head;
+					parent.removeChild(elem);
+					var rel = elem.rel;
+					if (elem.href && typeof rel != "string" || rel.length == 0 || rel.toLowerCase() == "stylesheet") {
+						var url = elem.href.replace(/(&|\?)_cacheOverride=\d+/, '');
+						elem.href = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_cacheOverride=' + (new Date().valueOf());
+					}
+					parent.appendChild(elem);
+				}
+			}
+			var protocol = window.location.protocol === 'http:' ? 'ws://' : 'wss://';
+			var address = protocol + window.location.host + window.location.pathname + '/ws';
+			var socket = new WebSocket(address);
+			socket.onmessage = function (msg) {
+				if (msg.data == 'reload') window.location.reload();
+				else if (msg.data == 'refreshcss') refreshCSS();
+			};
+			if (sessionStorage && !sessionStorage.getItem('IsThisFirstTime_Log_From_LiveServer')) {
+				console.log('Live reload enabled.');
+				sessionStorage.setItem('IsThisFirstTime_Log_From_LiveServer', true);
+			}
+		})();
+	}
+	else {
+		console.error('Upgrade your browser. This Browser is NOT supported WebSocket for Live-Reloading.');
+	}
+	// ]]>
+</script>
 </body>
 </html>
